@@ -21,6 +21,12 @@ data class CandyGameUiState(
   val board: List<List<BoardCell>> = emptyList(),
   val selectedCell: GridPos? = null,
   val hintMove: Pair<GridPos, GridPos>? = null,
+  val invalidSwapPair: Pair<GridPos, GridPos>? = null,
+  val invalidSwapTick: Int = 0,
+  val boardShakeTick: Int = 0,
+  val lastPointsGained: Int = 0,
+  val scorePopupTick: Int = 0,
+  val comboBurstText: String? = null,
   val score: Int = 0,
   val highScore: Int = 0,
   val movesLeft: Int = 20,
@@ -36,6 +42,8 @@ data class CandyGameUiState(
   val rainbowBoosterCount: Int = 2,
   val isAnimating: Boolean = false,
   val isMuted: Boolean = false,
+  val showGuideModal: Boolean = false,
+  val showWorldMapModal: Boolean = false,
   val playStatus: LevelPlayStatus = LevelPlayStatus.PLAYING,
   val unlockedLevelIndex: Int = 0,
   val starsPerLevel: Map<Int, Int> = emptyMap(),
@@ -77,19 +85,24 @@ class CandyGameViewModel : ViewModel() {
         board = initialBoard,
         selectedCell = null,
         hintMove = null,
+        invalidSwapPair = null,
+        comboBurstText = null,
+        lastPointsGained = 0,
         score = 0,
         movesLeft = config.maxMoves,
         jellyRemaining = jellyCount,
         iceRemaining = iceCount,
         cratesRemaining = crateCount,
         comboChain = 0,
-        cheerBanner = "Level ${config.levelNumber}: ${config.subtitle}",
+        cheerBanner = "World ${config.levelNumber}: ${config.subtitle}",
         activeBursts = emptyList(),
         activeBooster = BoosterTool.NONE,
         hammerCount = 3,
         shuffleCount = 3,
         rainbowBoosterCount = 2,
         isAnimating = false,
+        showWorldMapModal = false,
+        showGuideModal = false,
         playStatus = LevelPlayStatus.PLAYING,
       )
     }
@@ -99,6 +112,23 @@ class CandyGameViewModel : ViewModel() {
     val newMuted = !_uiState.value.isMuted
     sfx.isMuted = newMuted
     _uiState.update { it.copy(isMuted = newMuted) }
+  }
+
+  fun toggleGuideModal(show: Boolean) {
+    _uiState.update { it.copy(showGuideModal = show, showWorldMapModal = false) }
+  }
+
+  fun toggleWorldMapModal(show: Boolean) {
+    _uiState.update { it.copy(showWorldMapModal = show, showGuideModal = false) }
+  }
+
+  fun cancelActiveBooster() {
+    _uiState.update {
+      it.copy(
+        activeBooster = BoosterTool.NONE,
+        cheerBanner = "Booster ready whenever you need it! 🍬",
+      )
+    }
   }
 
   fun selectBooster(tool: BoosterTool) {
@@ -268,6 +298,10 @@ class CandyGameViewModel : ViewModel() {
           board = refilled,
           score = newScore,
           highScore = maxOf(prev.highScore, newScore),
+          lastPointsGained = smashRes.pointsEarned,
+          scorePopupTick = prev.scorePopupTick + 1,
+          boardShakeTick = prev.boardShakeTick + 1,
+          comboBurstText = "SMASH! 🔨",
           hammerCount = (prev.hammerCount - 1).coerceAtLeast(0),
           jellyRemaining = jelly,
           iceRemaining = ice,
@@ -276,7 +310,7 @@ class CandyGameViewModel : ViewModel() {
           cheerBanner = smashRes.cheerWord ?: "SMASHED! 🔨",
         )
       }
-      delay(260)
+      delay(280)
       runCascadeLoop(initialCombo = 1)
     }
   }
@@ -294,6 +328,7 @@ class CandyGameViewModel : ViewModel() {
         rainbowBoosterCount = (it.rainbowBoosterCount - 1).coerceAtLeast(0),
         activeBooster = BoosterTool.NONE,
         selectedCell = null,
+        boardShakeTick = it.boardShakeTick + 1,
         cheerBanner = "Rainbow Star ready! Swap it with any candy! 🌈",
       )
     }
@@ -316,7 +351,13 @@ class CandyGameViewModel : ViewModel() {
     val state = _uiState.value
     if (!engine.canSwap(state.board, a, b)) {
       sfx.playInvalidMove()
-      _uiState.update { it.copy(selectedCell = null) }
+      _uiState.update {
+        it.copy(
+          selectedCell = null,
+          invalidSwapPair = a to b,
+          invalidSwapTick = it.invalidSwapTick + 1,
+        )
+      }
       return
     }
 
@@ -326,6 +367,8 @@ class CandyGameViewModel : ViewModel() {
           isAnimating = true,
           selectedCell = null,
           hintMove = null,
+          invalidSwapPair = null,
+          comboBurstText = null,
           activeBooster = BoosterTool.NONE,
         )
       }
@@ -333,20 +376,23 @@ class CandyGameViewModel : ViewModel() {
       val isRainbowOrDualSpecial = engine.isRainbowSwap(state.board, a, b)
       val swappedBoard = engine.swapCandies(state.board, a, b)
       _uiState.update { it.copy(board = swappedBoard) }
-      delay(160)
+      delay(180)
 
       val hasMatch = isRainbowOrDualSpecial || forceSpecialTrigger || engine.hasAnyMatch(swappedBoard)
       if (!hasMatch) {
-        // Invalid move: swap back!
+        // Invalid move: swap back with a crisp wiggle!
         sfx.playInvalidMove()
         val reverted = engine.swapCandies(swappedBoard, a, b)
         _uiState.update {
           it.copy(
             board = reverted,
-            isAnimating = false,
-            cheerBanner = "Oops! That swap doesn't make a match of 3! 🍬",
+            invalidSwapPair = a to b,
+            invalidSwapTick = it.invalidSwapTick + 1,
+            cheerBanner = "Oops! Try matching 3 of the same candy! 🍬",
           )
         }
+        delay(220)
+        _uiState.update { it.copy(isAnimating = false, invalidSwapPair = null) }
         return@launch
       }
 
@@ -362,14 +408,14 @@ class CandyGameViewModel : ViewModel() {
 
       if (firstStep.hadMatches) {
         if (isRainbowOrDualSpecial) sfx.playSpecialBlast() else sfx.playPop(1)
-        applyStepToUi(firstStep, combo = 1)
-        delay(240)
+        applyStepToUi(firstStep, combo = 1, forceShake = isRainbowOrDualSpecial)
+        delay(260)
         val afterGravity = engine.applyGravityAndRefill(
           firstStep.board,
           _uiState.value.levelConfig.candyTypesCount,
         )
         _uiState.update { it.copy(board = afterGravity, activeBursts = emptyList()) }
-        delay(180)
+        delay(200)
       }
 
       runCascadeLoop(initialCombo = 2)
@@ -387,15 +433,15 @@ class CandyGameViewModel : ViewModel() {
       if (!step.hadMatches) break
 
       sfx.playPop(combo)
-      applyStepToUi(step, combo)
-      delay(240)
+      applyStepToUi(step, combo, forceShake = combo >= 2)
+      delay(260)
 
       val refilled = engine.applyGravityAndRefill(
         step.board,
         _uiState.value.levelConfig.candyTypesCount,
       )
       _uiState.update { it.copy(board = refilled, activeBursts = emptyList()) }
-      delay(180)
+      delay(200)
       combo++
     }
 
@@ -440,6 +486,7 @@ class CandyGameViewModel : ViewModel() {
         iceRemaining = iceLeft,
         cratesRemaining = cratesLeft,
         activeBursts = emptyList(),
+        comboBurstText = null,
         isAnimating = false,
         playStatus = newStatus,
         unlockedLevelIndex = newUnlocked,
@@ -453,14 +500,25 @@ class CandyGameViewModel : ViewModel() {
     }
   }
 
-  private fun applyStepToUi(step: MatchStepResult, combo: Int) {
+  private fun applyStepToUi(step: MatchStepResult, combo: Int, forceShake: Boolean = false) {
     val (jellyLeft, iceLeft, cratesLeft) = countBoardObstacles(step.board)
     _uiState.update { prev ->
       val updatedScore = prev.score + step.pointsEarned
+      val shouldShake = forceShake || step.bursts.size >= 5 || combo >= 2
+      val burstCallout = when {
+        combo >= 3 -> "${combo}x MEGA COMBO! 🔥"
+        combo == 2 -> "2x SWEET COMBO! ✨"
+        step.bursts.size >= 5 -> step.cheerWord ?: "SUGAR BLAST! 💥"
+        else -> null
+      }
       prev.copy(
         board = step.board,
         score = updatedScore,
         highScore = maxOf(prev.highScore, updatedScore),
+        lastPointsGained = step.pointsEarned,
+        scorePopupTick = prev.scorePopupTick + 1,
+        boardShakeTick = if (shouldShake) prev.boardShakeTick + 1 else prev.boardShakeTick,
+        comboBurstText = burstCallout,
         jellyRemaining = jellyLeft,
         iceRemaining = iceLeft,
         cratesRemaining = cratesLeft,
