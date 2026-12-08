@@ -1,5 +1,7 @@
 package com.candysplash.quest.ui.main
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -32,10 +34,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.candysplash.quest.game.BeamKind
 import com.candysplash.quest.game.BoardCell
 import com.candysplash.quest.game.BoosterTool
 import com.candysplash.quest.game.CandyTile
@@ -43,6 +48,7 @@ import com.candysplash.quest.game.CandyType
 import com.candysplash.quest.game.GridPos
 import com.candysplash.quest.game.ObstacleType
 import com.candysplash.quest.game.ParticleBurst
+import com.candysplash.quest.game.SpecialBeamEffect
 import com.candysplash.quest.game.SpecialPower
 import kotlin.math.PI
 import kotlin.math.abs
@@ -56,6 +62,7 @@ fun CandyBoardCanvas(
   selectedCell: GridPos?,
   hintMove: Pair<GridPos, GridPos>?,
   activeBursts: List<ParticleBurst>,
+  activeBeams: List<SpecialBeamEffect> = emptyList(),
   activeBooster: BoosterTool = BoosterTool.NONE,
   invalidSwapPair: Pair<GridPos, GridPos>? = null,
   invalidSwapTick: Int = 0,
@@ -69,7 +76,6 @@ fun CandyBoardCanvas(
   val cols = (board.firstOrNull()?.size ?: 1).coerceAtLeast(1)
   val haptics = LocalHapticFeedback.current
 
-  // Continuous animations: pulse, rotating sparkle, and playful periodic blinking
   val infiniteTransition = rememberInfiniteTransition(label = "candyBoardAnim")
   val pulseScale by infiniteTransition.animateFloat(
     initialValue = 0.94f,
@@ -142,6 +148,18 @@ fun CandyBoardCanvas(
     }
   }
 
+  // Animated special laser & rainbow arc progress (0f -> 1f)
+  val beamProgress = remember { Animatable(0f) }
+  LaunchedEffect(activeBeams) {
+    if (activeBeams.isNotEmpty()) {
+      beamProgress.snapTo(0f)
+      beamProgress.animateTo(
+        targetValue = 1f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+      )
+    }
+  }
+
   // Invalid swap wiggle animation
   val wiggleAnim = remember { Animatable(0f) }
   LaunchedEffect(invalidSwapTick) {
@@ -160,6 +178,25 @@ fun CandyBoardCanvas(
       haptics.performHapticFeedback(HapticFeedbackType.LongPress)
       shakeAnim.snapTo(1f)
       shakeAnim.animateTo(0f, animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing))
+    }
+  }
+
+  // Reusable native Paints for floating score popups
+  val popupStrokePaint = remember {
+    Paint().apply {
+      isAntiAlias = true
+      textAlign = Paint.Align.CENTER
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      style = Paint.Style.STROKE
+      strokeJoin = Paint.Join.ROUND
+    }
+  }
+  val popupFillPaint = remember {
+    Paint().apply {
+      isAntiAlias = true
+      textAlign = Paint.Align.CENTER
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      style = Paint.Style.FILL
     }
   }
 
@@ -185,7 +222,6 @@ fun CandyBoardCanvas(
     var dragAccumulated by remember { mutableStateOf(Offset.Zero) }
     var swipeTriggered by remember { mutableStateOf(false) }
 
-    // Determine live hover target neighbor while dragging
     val dragTargetCell: GridPos? = remember(dragStartCell, dragAccumulated, rows, cols, cellSizePx) {
       val start = dragStartCell ?: return@remember null
       val minPreview = cellSizePx * 0.12f
@@ -271,7 +307,6 @@ fun CandyBoardCanvas(
         cornerRadius = frameRadius,
       )
 
-      // Booster-armed pulsing frame border OR world accent border
       val activeFrameColor = when (activeBooster) {
         BoosterTool.LOLLIPOP_HAMMER -> Color(0xFFFF4081)
         BoosterTool.COLOR_BOMB_DROP -> Color(0xFFFFEA00)
@@ -286,7 +321,7 @@ fun CandyBoardCanvas(
         style = Stroke(width = frameStroke),
       )
 
-      // 2. Pass 1: Draw board tiles, jelly, selection/hint/drag highlights, and static waffle crates
+      // 2. Pass 1: Board tiles, jelly, highlights, and waffle crates
       for (r in 0 until rows) {
         for (c in 0 until cols) {
           val cell = board.getOrNull(r)?.getOrNull(c) ?: continue
@@ -294,7 +329,6 @@ fun CandyBoardCanvas(
           val center = Offset(topLeft.x + cellSizePx * 0.5f, topLeft.y + cellSizePx * 0.5f)
           val pad = cellSizePx * 0.055f
 
-          // Soft glossy checkerboard cell
           val isEven = (r + c) % 2 == 0
           val tileBg = if (isEven) {
             Color(0xFF6D28D9).copy(alpha = 0.48f)
@@ -308,7 +342,6 @@ fun CandyBoardCanvas(
             cornerRadius = CornerRadius(cellSizePx * 0.22f, cellSizePx * 0.22f),
           )
 
-          // Golden Jelly tile
           if (cell.hasJelly) {
             drawRoundRect(
               brush = Brush.radialGradient(
@@ -361,7 +394,7 @@ fun CandyBoardCanvas(
         }
       }
 
-      // 3. Pass 2: Draw smoothly interpolated candies (swaps, gravity, spawn drop, live drag pull, invalid wiggle)
+      // 3. Pass 2: Smoothly interpolated candies
       val t = tileTransition.value
       for (r in 0 until rows) {
         for (c in 0 until cols) {
@@ -379,7 +412,6 @@ fun CandyBoardCanvas(
           var cx = (interpCol + 0.5f) * cellSizePx
           var cy = (interpRow + 0.5f) * cellSizePx
 
-          // Live elastic drag follow for the candy currently under the player's finger
           val isBeingDragged = dragStartCell?.row == r && dragStartCell?.col == c && !swipeTriggered
           if (isBeingDragged) {
             val maxPull = cellSizePx * 0.36f
@@ -390,7 +422,6 @@ fun CandyBoardCanvas(
             }
           }
 
-          // Invalid swap wiggle offset
           val isInvalidCell = invalidSwapPair != null && (
             (invalidSwapPair.first.row == r && invalidSwapPair.first.col == c) ||
               (invalidSwapPair.second.row == r && invalidSwapPair.second.col == c)
@@ -422,7 +453,7 @@ fun CandyBoardCanvas(
         }
       }
 
-      // 4. Pass 3: Frosty Ice overlays (on top of candies) & Booster targeting reticles
+      // 4. Pass 3: Frosty Ice overlays & Booster targeting reticles
       for (r in 0 until rows) {
         for (c in 0 until cols) {
           val cell = board.getOrNull(r)?.getOrNull(c) ?: continue
@@ -447,7 +478,86 @@ fun CandyBoardCanvas(
         }
       }
 
-      // 5. Pass 4: Animated Exploding Confetti Particle Bursts & Shockwave Rings
+      // 5. Pass 4: Special-Candy Laser Beams & Rainbow Lightning Arcs
+      val mp = beamProgress.value
+      val beamAlpha = (1f - mp * 0.55f).coerceIn(0f, 1f)
+      for (beam in activeBeams) {
+        val beamColor = Color(beam.colorHex)
+        val startOffset = Offset(
+          (beam.fromCol + 0.5f) * cellSizePx,
+          (beam.fromRow + 0.5f) * cellSizePx,
+        )
+        val endOffset = Offset(
+          (beam.toCol + 0.5f) * cellSizePx,
+          (beam.toRow + 0.5f) * cellSizePx,
+        )
+
+        when (beam.kind) {
+          BeamKind.ROW_LASER -> {
+            val y = startOffset.y
+            drawLine(
+              color = beamColor.copy(alpha = beamAlpha * 0.55f),
+              start = Offset(0f, y),
+              end = Offset(size.width, y),
+              strokeWidth = cellSizePx * 0.52f * (1f - mp * 0.35f),
+              cap = StrokeCap.Round,
+            )
+            drawLine(
+              color = Color.White.copy(alpha = beamAlpha * 0.95f),
+              start = Offset(0f, y),
+              end = Offset(size.width, y),
+              strokeWidth = cellSizePx * 0.16f * (1f - mp * 0.3f),
+              cap = StrokeCap.Round,
+            )
+          }
+          BeamKind.COL_LASER -> {
+            val x = startOffset.x
+            drawLine(
+              color = beamColor.copy(alpha = beamAlpha * 0.55f),
+              start = Offset(x, 0f),
+              end = Offset(x, size.height),
+              strokeWidth = cellSizePx * 0.52f * (1f - mp * 0.35f),
+              cap = StrokeCap.Round,
+            )
+            drawLine(
+              color = Color.White.copy(alpha = beamAlpha * 0.95f),
+              start = Offset(x, 0f),
+              end = Offset(x, size.height),
+              strokeWidth = cellSizePx * 0.16f * (1f - mp * 0.3f),
+              cap = StrokeCap.Round,
+            )
+          }
+          BeamKind.RAINBOW_ARC -> {
+            // Outer neon arc + crisp white core connecting Rainbow Star to target candy
+            drawLine(
+              color = beamColor.copy(alpha = beamAlpha * 0.72f),
+              start = startOffset,
+              end = endOffset,
+              strokeWidth = cellSizePx * 0.24f * (1f - mp * 0.3f),
+              cap = StrokeCap.Round,
+            )
+            drawLine(
+              color = Color.White.copy(alpha = beamAlpha),
+              start = startOffset,
+              end = endOffset,
+              strokeWidth = cellSizePx * 0.08f,
+              cap = StrokeCap.Round,
+            )
+            drawCircle(
+              color = beamColor.copy(alpha = beamAlpha * 0.85f),
+              radius = cellSizePx * 0.26f * (0.7f + 0.5f * mp),
+              center = endOffset,
+            )
+            drawCircle(
+              color = Color.White.copy(alpha = beamAlpha),
+              radius = cellSizePx * 0.13f,
+              center = endOffset,
+            )
+          }
+        }
+      }
+
+      // 6. Pass 5: Exploding Confetti Particle Bursts, Shockwave Rings & Floating Score Popups
       val bp = burstProgress.value
       val burstAlpha = (1f - bp * 0.85f).coerceIn(0f, 1f)
       for (burst in activeBursts) {
@@ -455,7 +565,6 @@ fun CandyBoardCanvas(
         val cy = (burst.row + 0.5f) * cellSizePx
         val burstColor = Color(burst.colorHex)
 
-        // Expanding shockwave ring
         drawCircle(
           color = Color.White.copy(alpha = burstAlpha * 0.7f),
           radius = cellSizePx * (0.20f + 0.52f * bp),
@@ -463,7 +572,6 @@ fun CandyBoardCanvas(
           style = Stroke(width = (5f * (1f - bp)).coerceAtLeast(1f)),
         )
 
-        // 10 outward-flying confetti particles
         for (i in 0 until 10) {
           val angle = (i * 36f + sparkleAngle * 1.4f) * (PI / 180.0)
           val dist = cellSizePx * (0.14f + 0.56f * bp)
@@ -481,6 +589,30 @@ fun CandyBoardCanvas(
             center = Offset(px, py),
           )
         }
+      }
+
+      // Draw rising floating score popups on top of particles so numbers stay crisp and readable
+      val textAlphaInt = ((1f - bp * 0.35f).coerceIn(0f, 1f) * 255).toInt()
+      for (burst in activeBursts) {
+        val popup = burst.textPopup ?: continue
+        val cx = (burst.col + 0.5f) * cellSizePx
+        val cy = (burst.row + 0.5f) * cellSizePx - cellSizePx * 0.45f * bp
+        val textSize = if (popup.length > 5) cellSizePx * 0.22f else cellSizePx * 0.27f
+
+        popupStrokePaint.textSize = textSize
+        popupStrokePaint.strokeWidth = cellSizePx * 0.06f
+        popupStrokePaint.color = Color(0xFF1E1B4B).copy(alpha = textAlphaInt / 255f).toArgb()
+
+        popupFillPaint.textSize = textSize
+        popupFillPaint.color = if (popup.contains("POWER") || popup.contains("CRUNCH")) {
+          Color(0xFFFFEA00).copy(alpha = textAlphaInt / 255f).toArgb()
+        } else {
+          Color.White.copy(alpha = textAlphaInt / 255f).toArgb()
+        }
+
+        val nativeCanvas = drawContext.canvas.nativeCanvas
+        nativeCanvas.drawText(popup, cx, cy, popupStrokePaint)
+        nativeCanvas.drawText(popup, cx, cy, popupFillPaint)
       }
     }
   }
@@ -567,7 +699,7 @@ private fun DrawScope.drawFrostyIceOverlay(topLeft: Offset, cellSize: Float) {
   )
 }
 
-private fun DrawScope.drawCuteCandy(
+internal fun DrawScope.drawCuteCandy(
   candy: CandyTile,
   center: Offset,
   radius: Float,
@@ -585,7 +717,6 @@ private fun DrawScope.drawCuteCandy(
     return
   }
 
-  // Drop shadow
   drawCircle(
     color = Color.Black.copy(alpha = 0.28f),
     radius = radius * 0.96f,
@@ -657,7 +788,6 @@ private fun DrawScope.drawCuteCandy(
     }
   }
 
-  // Glossy specular top-left shine
   drawCircle(
     color = Color.White.copy(alpha = 0.65f),
     radius = radius * 0.25f,
@@ -669,7 +799,6 @@ private fun DrawScope.drawCuteCandy(
     center = Offset(center.x - radius * 0.14f, center.y - radius * 0.54f),
   )
 
-  // Kawaii expressive eyes & smile
   val eyeOffsetX = radius * 0.32f
   val eyeY = center.y - radius * 0.04f
   val eyeRadius = radius * (if (isExcited) 0.14f else 0.12f)
@@ -712,7 +841,6 @@ private fun DrawScope.drawCuteCandy(
     )
   }
 
-  // Rosy cheeks
   drawCircle(
     color = Color(0xFFFF80AB).copy(alpha = if (isExcited) 0.8f else 0.58f),
     radius = radius * 0.115f,
@@ -724,7 +852,6 @@ private fun DrawScope.drawCuteCandy(
     center = Offset(center.x + radius * 0.48f, eyeY + radius * 0.18f),
   )
 
-  // Smile (extra happy open smile when excited!)
   if (isExcited) {
     drawCircle(
       color = Color(0xFF1E1B4B),
@@ -753,7 +880,6 @@ private fun DrawScope.drawCuteCandy(
     )
   }
 
-  // Special Power-Up Overlays
   when (candy.special) {
     SpecialPower.STRIPED_HORIZONTAL -> {
       for (dy in listOf(-0.42f, 0f, 0.42f)) {

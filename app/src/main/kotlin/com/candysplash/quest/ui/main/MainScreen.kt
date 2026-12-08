@@ -58,23 +58,30 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import com.candysplash.quest.data.SharedPrefsCandyProgressStorage
 import com.candysplash.quest.game.BoosterTool
 import com.candysplash.quest.game.CandyGameUiState
 import com.candysplash.quest.game.CandyGameViewModel
+import com.candysplash.quest.game.CandyTile
+import com.candysplash.quest.game.CandyType
 import com.candysplash.quest.game.GAME_LEVELS
+import com.candysplash.quest.game.GameScreenMode
 import com.candysplash.quest.game.GridPos
 import com.candysplash.quest.game.LevelPlayStatus
+import com.candysplash.quest.game.SpecialPower
 import com.candysplash.quest.ui.theme.CandySplashQuestTheme
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -90,58 +97,45 @@ private data class WorldVisualTheme(
   val panelBg: Color,
 )
 
-private fun worldThemeFor(levelIndex: Int): WorldVisualTheme = when (levelIndex % 5) {
-  0 -> WorldVisualTheme(
-    emoji = "🍓",
-    bgTop = Color(0xFF4A044E),
-    bgMid = Color(0xFF86198F),
-    bgBottom = Color(0xFFBE185D),
-    accent = Color(0xFFF472B6),
-    panelBg = Color(0xFF2E1065),
-  )
-  1 -> WorldVisualTheme(
-    emoji = "❄️",
-    bgTop = Color(0xFF0C4A6E),
-    bgMid = Color(0xFF1D4ED8),
-    bgBottom = Color(0xFF4338CA),
-    accent = Color(0xFF38BDF8),
-    panelBg = Color(0xFF172554),
-  )
-  2 -> WorldVisualTheme(
-    emoji = "🧇",
-    bgTop = Color(0xFF451A03),
-    bgMid = Color(0xFF92400E),
-    bgBottom = Color(0xFF701A75),
-    accent = Color(0xFFFBBF24),
-    panelBg = Color(0xFF3B1508),
-  )
-  3 -> WorldVisualTheme(
-    emoji = "🎪",
-    bgTop = Color(0xFF3B0764),
-    bgMid = Color(0xFF7E22CE),
-    bgBottom = Color(0xFFDB2777),
-    accent = Color(0xFFFFEA00),
-    panelBg = Color(0xFF2E1065),
-  )
-  else -> WorldVisualTheme(
-    emoji = "🏰",
-    bgTop = Color(0xFF31105E),
-    bgMid = Color(0xFF9D174D),
-    bgBottom = Color(0xFFEA580C),
-    accent = Color(0xFFFFD54F),
-    panelBg = Color(0xFF2A0D4E),
-  )
+private fun worldThemeFor(levelIndex: Int): WorldVisualTheme = when (levelIndex % 12) {
+  0 -> WorldVisualTheme("🍓", Color(0xFF4A044E), Color(0xFF86198F), Color(0xFFBE185D), Color(0xFFF472B6), Color(0xFF2E1065))
+  1 -> WorldVisualTheme("❄️", Color(0xFF0C4A6E), Color(0xFF1D4ED8), Color(0xFF4338CA), Color(0xFF38BDF8), Color(0xFF172554))
+  2 -> WorldVisualTheme("🧇", Color(0xFF451A03), Color(0xFF92400E), Color(0xFF701A75), Color(0xFFFBBF24), Color(0xFF3B1508))
+  3 -> WorldVisualTheme("🎪", Color(0xFF3B0764), Color(0xFF7E22CE), Color(0xFFDB2777), Color(0xFFFFEA00), Color(0xFF2E1065))
+  4 -> WorldVisualTheme("🏰", Color(0xFF31105E), Color(0xFF9D174D), Color(0xFFEA580C), Color(0xFFFFD54F), Color(0xFF2A0D4E))
+  5 -> WorldVisualTheme("🍋", Color(0xFF164E63), Color(0xFF0E7490), Color(0xFF047857), Color(0xFFFDE047), Color(0xFF083344))
+  6 -> WorldVisualTheme("🧊", Color(0xFF1E1B4B), Color(0xFF1E40AF), Color(0xFF0369A1), Color(0xFF7DD3FC), Color(0xFF0F172A))
+  7 -> WorldVisualTheme("🍯", Color(0xFF431407), Color(0xFFB45309), Color(0xFF9A3412), Color(0xFFFCD34D), Color(0xFF2E1206))
+  8 -> WorldVisualTheme("🫐", Color(0xFF1E1B4B), Color(0xFF4338CA), Color(0xFF6D28D9), Color(0xFF93C5FD), Color(0xFF1E1B4B))
+  9 -> WorldVisualTheme("🐻", Color(0xFF064E3B), Color(0xFF15803D), Color(0xFF0F766E), Color(0xFFA3E635), Color(0xFF052E16))
+  10 -> WorldVisualTheme("🌌", Color(0xFF0F172A), Color(0xFF3B0764), Color(0xFF701A75), Color(0xFFE879F9), Color(0xFF1E1B4B))
+  else -> WorldVisualTheme("👑", Color(0xFF4C0519), Color(0xFF9F1239), Color(0xFFB45309), Color(0xFFFFEA00), Color(0xFF3B0764))
 }
+
+private val blitzTheme = WorldVisualTheme(
+  emoji = "⚡",
+  bgTop = Color(0xFF3B0764),
+  bgMid = Color(0xFFBE185D),
+  bgBottom = Color(0xFFEA580C),
+  accent = Color(0xFFFFEA00),
+  panelBg = Color(0xFF2E1065),
+)
 
 @Composable
 fun MainScreen(
   onItemClick: (NavKey) -> Unit = {},
   modifier: Modifier = Modifier,
-  gameViewModel: CandyGameViewModel = viewModel { CandyGameViewModel() },
+  gameViewModel: CandyGameViewModel = run {
+    val appContext = LocalContext.current.applicationContext
+    viewModel { CandyGameViewModel(SharedPrefsCandyProgressStorage(appContext)) }
+  },
 ) {
   val state by gameViewModel.uiState.collectAsStateWithLifecycle()
   CandySplashGameContent(
     state = state,
+    onPlayWorld = gameViewModel::enterCampaignMode,
+    onPlayBlitz = gameViewModel::enterSugarBlitzMode,
+    onReturnHome = gameViewModel::returnToHome,
     onSelectLevel = gameViewModel::startLevel,
     onCellTapped = gameViewModel::onCellTapped,
     onCellSwiped = gameViewModel::onCellSwiped,
@@ -150,6 +144,7 @@ fun MainScreen(
     onShuffle = gameViewModel::triggerShuffleBooster,
     onHint = gameViewModel::showHint,
     onToggleMute = gameViewModel::toggleMute,
+    onToggleMusicMute = gameViewModel::toggleMusicMute,
     onToggleGuide = gameViewModel::toggleGuideModal,
     onToggleWorldMap = gameViewModel::toggleWorldMapModal,
     onAddBonusMoves = gameViewModel::addBonusMoves,
@@ -160,6 +155,9 @@ fun MainScreen(
 @Composable
 fun CandySplashGameContent(
   state: CandyGameUiState,
+  onPlayWorld: (Int) -> Unit,
+  onPlayBlitz: () -> Unit,
+  onReturnHome: () -> Unit,
   onSelectLevel: (Int) -> Unit,
   onCellTapped: (GridPos) -> Unit,
   onCellSwiped: (GridPos, GridPos) -> Unit,
@@ -168,92 +166,107 @@ fun CandySplashGameContent(
   onShuffle: () -> Unit,
   onHint: () -> Unit,
   onToggleMute: () -> Unit,
+  onToggleMusicMute: () -> Unit,
   onToggleGuide: (Boolean) -> Unit,
   onToggleWorldMap: (Boolean) -> Unit,
   onAddBonusMoves: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val theme = remember(state.levelIndex) { worldThemeFor(state.levelIndex) }
+  val theme = remember(state.levelIndex, state.screenMode) {
+    if (state.screenMode == GameScreenMode.SUGAR_BLITZ) blitzTheme else worldThemeFor(state.levelIndex)
+  }
 
   Box(modifier = modifier.fillMaxSize()) {
-    // 1. Lively animated world backdrop with drifting candy bokeh
     WorldAnimatedBackdrop(theme = theme)
 
-    // 2. Dedicated Portrait Interactive Layout
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .safeDrawingPadding()
-        .padding(horizontal = 12.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      // Top HUD: World Selector, Utility Icons, Moves, Score, Targets & Star Progress
-      PortraitTopHud(
+    if (state.screenMode == GameScreenMode.HOME) {
+      CandyHomeScreen(
         state = state,
         theme = theme,
+        onPlayWorld = onPlayWorld,
+        onPlayBlitz = onPlayBlitz,
         onOpenWorldMap = { onToggleWorldMap(true) },
         onToggleMute = onToggleMute,
+        onToggleMusicMute = onToggleMusicMute,
         onOpenGuide = { onToggleGuide(true) },
-        onRestartLevel = { onSelectLevel(state.levelIndex) },
       )
-
-      // Animated Cheer & Booster Cancel Banner
-      InteractiveCheerBanner(
-        cheerText = state.cheerBanner,
-        activeBooster = state.activeBooster,
-        accentColor = theme.accent,
-        onCancelBooster = onCancelBooster,
-      )
-
-      // Center Stage: Full-Width 2D Interactive Candy Board + Floating Combo Callout
-      Box(
+    } else {
+      Column(
         modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth(),
-        contentAlignment = Alignment.Center,
+          .fillMaxSize()
+          .safeDrawingPadding()
+          .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        CandyBoardCanvas(
-          board = state.board,
-          selectedCell = state.selectedCell,
-          hintMove = state.hintMove,
-          activeBursts = state.activeBursts,
-          activeBooster = state.activeBooster,
-          invalidSwapPair = state.invalidSwapPair,
-          invalidSwapTick = state.invalidSwapTick,
-          boardShakeTick = state.boardShakeTick,
-          accentBorderColor = theme.accent,
-          onCellTapped = onCellTapped,
-          onCellSwiped = onCellSwiped,
-          modifier = Modifier.fillMaxSize(),
+        PortraitTopHud(
+          state = state,
+          theme = theme,
+          onReturnHome = onReturnHome,
+          onOpenWorldMap = { onToggleWorldMap(true) },
+          onToggleMute = onToggleMute,
+          onToggleMusicMute = onToggleMusicMute,
+          onOpenGuide = { onToggleGuide(true) },
+          onRestartLevel = {
+            if (state.screenMode == GameScreenMode.SUGAR_BLITZ) onPlayBlitz() else onSelectLevel(state.levelIndex)
+          },
         )
 
-        androidx.compose.animation.AnimatedVisibility(
-          visible = state.comboBurstText != null,
-          enter = scaleIn(
-            animationSpec = spring(
-              dampingRatio = Spring.DampingRatioMediumBouncy,
-              stiffness = Spring.StiffnessMedium,
-            )
-          ) + fadeIn(),
-          exit = scaleOut() + fadeOut(),
-          modifier = Modifier.align(Alignment.Center),
-        ) {
-          ComboCalloutBadge(text = state.comboBurstText.orEmpty())
-        }
-      }
+        InteractiveCheerBanner(
+          cheerText = state.cheerBanner,
+          activeBooster = state.activeBooster,
+          accentColor = theme.accent,
+          onCancelBooster = onCancelBooster,
+        )
 
-      // Bottom Thumb-Friendly Interactive Booster Dock
-      PortraitBottomBoosterDock(
-        state = state,
-        theme = theme,
-        onSelectBooster = onSelectBooster,
-        onShuffle = onShuffle,
-        onHint = onHint,
-      )
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
+          contentAlignment = Alignment.Center,
+        ) {
+          CandyBoardCanvas(
+            board = state.board,
+            selectedCell = state.selectedCell,
+            hintMove = state.hintMove,
+            activeBursts = state.activeBursts,
+            activeBeams = state.activeBeams,
+            activeBooster = state.activeBooster,
+            invalidSwapPair = state.invalidSwapPair,
+            invalidSwapTick = state.invalidSwapTick,
+            boardShakeTick = state.boardShakeTick,
+            accentBorderColor = theme.accent,
+            onCellTapped = onCellTapped,
+            onCellSwiped = onCellSwiped,
+            modifier = Modifier.fillMaxSize(),
+          )
+
+          androidx.compose.animation.AnimatedVisibility(
+            visible = state.comboBurstText != null,
+            enter = scaleIn(
+              animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+              )
+            ) + fadeIn(),
+            exit = scaleOut() + fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+          ) {
+            ComboCalloutBadge(text = state.comboBurstText.orEmpty())
+          }
+        }
+
+        PortraitBottomBoosterDock(
+          state = state,
+          theme = theme,
+          onSelectBooster = onSelectBooster,
+          onShuffle = onShuffle,
+          onHint = onHint,
+        )
+      }
     }
 
-    // 3. Interactive World Map Modal (Portrait Vertical List)
+    // World Map Modal (12 Worlds)
     AnimatedVisibility(
       visible = state.showWorldMapModal,
       enter = fadeIn() + scaleIn(initialScale = 0.92f),
@@ -261,12 +274,12 @@ fun CandySplashGameContent(
     ) {
       WorldMapModal(
         state = state,
-        onSelectWorld = onSelectLevel,
+        onSelectWorld = onPlayWorld,
         onDismiss = { onToggleWorldMap(false) },
       )
     }
 
-    // 4. Interactive How-To-Play & Power-Up Guide Modal (Portrait Stacked)
+    // How-to-Play Guide Modal
     AnimatedVisibility(
       visible = state.showGuideModal,
       enter = fadeIn() + scaleIn(initialScale = 0.92f),
@@ -277,21 +290,275 @@ fun CandySplashGameContent(
       )
     }
 
-    // 5. Victory / Out-of-Moves Celebration Overlay
+    // Victory / Time's Up / Out-of-Moves Overlay
     AnimatedVisibility(
-      visible = state.playStatus != LevelPlayStatus.PLAYING,
+      visible = state.screenMode != GameScreenMode.HOME && state.playStatus != LevelPlayStatus.PLAYING,
       enter = fadeIn() + scaleIn(initialScale = 0.9f),
       exit = fadeOut(),
     ) {
       LevelResultOverlay(
         state = state,
-        onReplay = { onSelectLevel(state.levelIndex) },
+        onReplay = {
+          if (state.screenMode == GameScreenMode.SUGAR_BLITZ) onPlayBlitz() else onSelectLevel(state.levelIndex)
+        },
         onNextLevel = {
           val nextIdx = (state.levelIndex + 1) % GAME_LEVELS.size
           onSelectLevel(nextIdx)
         },
+        onReturnHome = onReturnHome,
         onAddBonusMoves = onAddBonusMoves,
       )
+    }
+  }
+}
+
+@Composable
+private fun CandyHomeScreen(
+  state: CandyGameUiState,
+  theme: WorldVisualTheme,
+  onPlayWorld: (Int) -> Unit,
+  onPlayBlitz: () -> Unit,
+  onOpenWorldMap: () -> Unit,
+  onToggleMute: () -> Unit,
+  onToggleMusicMute: () -> Unit,
+  onOpenGuide: () -> Unit,
+) {
+  val infinite = rememberInfiniteTransition(label = "homeMascots")
+  val bounce by infinite.animateFloat(
+    initialValue = 0f,
+    targetValue = (2 * PI).toFloat(),
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 2600, easing = LinearEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "mascotBounce",
+  )
+  val sparkleAngle by infinite.animateFloat(
+    initialValue = 0f,
+    targetValue = 360f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 3600, easing = LinearEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "mascotSparkle",
+  )
+
+  val mascots = remember {
+    listOf(
+      CandyTile(1L, CandyType.STRAWBERRY),
+      CandyTile(2L, CandyType.LEMON),
+      CandyTile(3L, CandyType.BLUEBERRY, SpecialPower.RAINBOW_STAR),
+      CandyTile(4L, CandyType.APPLE),
+      CandyTile(5L, CandyType.TANGERINE),
+    )
+  }
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .safeDrawingPadding()
+      .padding(horizontal = 20.dp, vertical = 14.dp)
+      .verticalScroll(rememberScrollState()),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.SpaceBetween,
+  ) {
+    // Top Quick Audio & Guide Row
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.End,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RoundIconAction(
+          icon = if (state.isMuted) "🔇" else "🔊",
+          bgColor = Color(0xFF7E22CE),
+          onClick = onToggleMute,
+        )
+        RoundIconAction(
+          icon = if (state.isMusicMuted) "🔕" else "🎵",
+          bgColor = Color(0xFF2563EB),
+          onClick = onToggleMusicMute,
+        )
+        RoundIconAction(
+          icon = "❓",
+          bgColor = Color(0xFF059669),
+          onClick = onOpenGuide,
+        )
+      }
+    }
+
+    // Animated Mascots & Title Logo
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Canvas(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(92.dp)
+      ) {
+        val spacing = size.width / (mascots.size + 1)
+        val baseY = size.height * 0.56f
+        val rad = minOf(spacing * 0.36f, size.height * 0.36f)
+        mascots.forEachIndexed { idx, candy ->
+          val cx = spacing * (idx + 1)
+          val cy = baseY + sin(bounce + idx * 0.9f) * 10f
+          drawCuteCandy(
+            candy = candy,
+            center = Offset(cx, cy),
+            radius = rad,
+            sparkleAngle = sparkleAngle,
+            isBlinking = false,
+            isExcited = idx == 2,
+          )
+        }
+      }
+
+      Box(
+        modifier = Modifier
+          .clip(RoundedCornerShape(24.dp))
+          .background(
+            Brush.verticalGradient(
+              colors = listOf(Color(0xFF6B21A8).copy(alpha = 0.9f), Color(0xFF3B0764).copy(alpha = 0.95f))
+            )
+          )
+          .border(2.5.dp, Color(0xFFFFEA00), RoundedCornerShape(24.dp))
+          .padding(horizontal = 24.dp, vertical = 14.dp),
+      ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(
+            text = "CANDY SPLASH",
+            color = Color(0xFFFFEA00),
+            fontWeight = FontWeight.Black,
+            fontSize = 30.sp,
+            style = TextStyle(
+              shadow = Shadow(
+                color = Color(0xFF9D174D),
+                offset = Offset(2f, 4f),
+                blurRadius = 6f,
+              )
+            ),
+          )
+          Text(
+            text = "✨ QUEST ✨",
+            color = Color(0xFFFBCFE8),
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 18.sp,
+            letterSpacing = 4.sp,
+          )
+        }
+      }
+    }
+
+    // Player Trophy Card
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(20.dp))
+        .background(theme.panelBg.copy(alpha = 0.86f))
+        .border(2.dp, theme.accent.copy(alpha = 0.78f), RoundedCornerShape(20.dp))
+        .padding(horizontal = 12.dp, vertical = 12.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      StatBadge(
+        label = "STARS",
+        value = "⭐ ${state.totalStarsEarned}/${GAME_LEVELS.size * 3}",
+        accentColor = Color(0xFFFFEA00),
+        modifier = Modifier.weight(1f),
+      )
+      StatBadge(
+        label = "WORLD",
+        value = "${state.unlockedLevelIndex + 1}/${GAME_LEVELS.size}",
+        accentColor = Color(0xFF4ADE80),
+        modifier = Modifier.weight(0.9f),
+      )
+      StatBadge(
+        label = "BLITZ BEST",
+        value = "⚡ ${state.blitzHighScore}",
+        accentColor = Color(0xFF38BDF8),
+        modifier = Modifier.weight(1f),
+      )
+    }
+
+    // Primary Mode Buttons
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      GlossyCardButton(
+        bgTop = Color(0xFF4ADE80),
+        bgBottom = Color(0xFF16A34A),
+        borderColor = Color(0xFFFFF9C4),
+        onClick = { onPlayWorld(state.unlockedLevelIndex) },
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 14.dp, horizontal = 16.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Text(
+            text = "▶ PLAY WORLD ${state.unlockedLevelIndex + 1}",
+            color = Color.White,
+            fontWeight = FontWeight.Black,
+            fontSize = 20.sp,
+          )
+          Text(
+            text = GAME_LEVELS[state.unlockedLevelIndex].title,
+            color = Color(0xFFDCFCE7),
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+          )
+        }
+      }
+
+      GlossyCardButton(
+        bgTop = Color(0xFFFF5C93),
+        bgBottom = Color(0xFFD81B60),
+        borderColor = Color(0xFFFFEA00),
+        onClick = onPlayBlitz,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp, horizontal = 16.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Text(
+            text = "⚡ SUGAR BLITZ (60s)",
+            color = Color.White,
+            fontWeight = FontWeight.Black,
+            fontSize = 17.sp,
+          )
+          Text(
+            text = "Fast arcade rush! Beat your high score!",
+            color = Color(0xFFFCE7F3),
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+          )
+        }
+      }
+
+      GlossyCardButton(
+        bgTop = Color(0xFF8B5CF6),
+        bgBottom = Color(0xFF5B21B6),
+        borderColor = Color(0xFFDDD6FE),
+        onClick = onOpenWorldMap,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          text = "🗺️ WORLD MAP (${GAME_LEVELS.size} WORLDS)",
+          color = Color.White,
+          fontWeight = FontWeight.ExtraBold,
+          fontSize = 15.sp,
+          textAlign = TextAlign.Center,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        )
+      }
     }
   }
 }
@@ -351,11 +618,14 @@ private fun WorldAnimatedBackdrop(theme: WorldVisualTheme) {
 private fun PortraitTopHud(
   state: CandyGameUiState,
   theme: WorldVisualTheme,
+  onReturnHome: () -> Unit,
   onOpenWorldMap: () -> Unit,
   onToggleMute: () -> Unit,
+  onToggleMusicMute: () -> Unit,
   onOpenGuide: () -> Unit,
   onRestartLevel: () -> Unit,
 ) {
+  val isBlitz = state.screenMode == GameScreenMode.SUGAR_BLITZ
   val animatedScore by animateIntAsState(
     targetValue = state.score,
     animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
@@ -371,10 +641,11 @@ private fun PortraitTopHud(
     }
   }
 
+  val lowTimeOrMoves = if (isBlitz) state.blitzSecondsLeft <= 10 else state.movesLeft <= 5
   val lowMovesPulse = rememberInfiniteTransition(label = "lowMoves")
   val movesScale by lowMovesPulse.animateFloat(
     initialValue = 1f,
-    targetValue = if (state.movesLeft <= 5) 1.07f else 1f,
+    targetValue = if (lowTimeOrMoves) 1.07f else 1f,
     animationSpec = infiniteRepeatable(
       animation = tween(420, easing = FastOutSlowInEasing),
       repeatMode = RepeatMode.Reverse,
@@ -382,7 +653,8 @@ private fun PortraitTopHud(
     label = "movesScale",
   )
 
-  val targetProgress = (state.score.toFloat() / state.levelConfig.targetScore.toFloat()).coerceIn(0f, 1f)
+  val goalDenominator = if (isBlitz) maxOf(3000, state.blitzHighScore).toFloat() else state.levelConfig.targetScore.toFloat()
+  val targetProgress = (state.score.toFloat() / goalDenominator).coerceIn(0f, 1f)
   val animatedProgress by animateFloatAsState(
     targetValue = targetProgress,
     animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
@@ -398,69 +670,90 @@ private fun PortraitTopHud(
       .padding(horizontal = 10.dp, vertical = 9.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    // Row 1: World Picker Pill + Utility Action Icons
+    // Row 1: Home + World Picker / Blitz Badge + Audio + Guide + Reset
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      RoundIconAction(
+        icon = "🏠",
+        bgColor = Color(0xFFDB2777),
+        size = 30.dp,
+        onClick = onReturnHome,
+      )
+
       GlossyCardButton(
         bgTop = Color(0xFF7E22CE),
         bgBottom = Color(0xFF581C87),
         borderColor = theme.accent,
-        onClick = onOpenWorldMap,
+        onClick = { if (!isBlitz) onOpenWorldMap() },
         modifier = Modifier.weight(1f),
       ) {
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = "${theme.emoji} W${state.levelConfig.levelNumber}: ${state.levelConfig.title}",
+            text = if (isBlitz) {
+              "⚡ SUGAR BLITZ 60s"
+            } else {
+              "${theme.emoji} W${state.levelConfig.levelNumber}: ${state.levelConfig.title}"
+            },
             color = Color(0xFFFFF59D),
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 13.5.sp,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
           )
-          Text(text = "🗺️", fontSize = 14.sp)
+          if (!isBlitz) {
+            Text(text = "🗺️", fontSize = 12.sp)
+          }
         }
       }
 
       RoundIconAction(
         icon = if (state.isMuted) "🔇" else "🔊",
         bgColor = Color(0xFF7E22CE),
+        size = 30.dp,
         onClick = onToggleMute,
+      )
+      RoundIconAction(
+        icon = if (state.isMusicMuted) "🔕" else "🎵",
+        bgColor = Color(0xFF2563EB),
+        size = 30.dp,
+        onClick = onToggleMusicMute,
       )
       RoundIconAction(
         icon = "❓",
         bgColor = Color(0xFF059669),
+        size = 30.dp,
         onClick = onOpenGuide,
       )
       RoundIconAction(
         icon = "🔄",
         bgColor = Color(0xFF475569),
+        size = 30.dp,
         onClick = onRestartLevel,
       )
     }
 
-    // Row 2: Moves, Rolling Score & Active Obstacle Target Chips
+    // Row 2: Moves or Timer, Rolling Score & Obstacle Target Chips
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      val lowMoves = state.movesLeft <= 5
       StatBadge(
-        label = "MOVES",
-        value = "${state.movesLeft}",
-        accentColor = if (lowMoves) Color(0xFFFF5252) else Color(0xFF00E676),
+        label = if (isBlitz) "TIME" else "MOVES",
+        value = if (isBlitz) "⏱️ ${state.blitzSecondsLeft}s" else "${state.movesLeft}",
+        accentColor = if (lowTimeOrMoves) Color(0xFFFF5252) else Color(0xFF00E676),
         modifier = Modifier
-          .weight(0.9f)
+          .weight(0.95f)
           .scale(movesScale),
       )
 
@@ -488,7 +781,7 @@ private fun PortraitTopHud(
         }
       }
 
-      if (state.levelConfig.targetJelly > 0) {
+      if (!isBlitz && state.levelConfig.targetJelly > 0) {
         ObstacleGoalChip(
           icon = "🟨",
           name = "Jelly",
@@ -496,7 +789,7 @@ private fun PortraitTopHud(
           modifier = Modifier.weight(0.75f),
         )
       }
-      if (state.levelConfig.targetIce > 0) {
+      if (!isBlitz && state.levelConfig.targetIce > 0) {
         ObstacleGoalChip(
           icon = "🧊",
           name = "Ice",
@@ -504,7 +797,7 @@ private fun PortraitTopHud(
           modifier = Modifier.weight(0.75f),
         )
       }
-      if (state.levelConfig.targetCrates > 0) {
+      if (!isBlitz && state.levelConfig.targetCrates > 0) {
         ObstacleGoalChip(
           icon = "🧇",
           name = "Waffle",
@@ -512,16 +805,24 @@ private fun PortraitTopHud(
           modifier = Modifier.weight(0.75f),
         )
       }
+      if (isBlitz) {
+        StatBadge(
+          label = "BEST",
+          value = "${maxOf(state.blitzHighScore, state.score)}",
+          accentColor = Color(0xFF38BDF8),
+          modifier = Modifier.weight(1f),
+        )
+      }
     }
 
-    // Row 3: Animated 3-Star Progress Bar
+    // Row 3: Animated Star / Blitz Progress Bar
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Text(
-        text = "Goal ${state.levelConfig.targetScore}",
+        text = if (isBlitz) "⚡ Best ${state.blitzHighScore}" else "Goal ${state.levelConfig.targetScore}",
         color = Color(0xFFE9D5FF),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
@@ -804,6 +1105,7 @@ private fun GlossyCardButton(
   bgTop: Color,
   bgBottom: Color,
   borderColor: Color,
+  enabled: Boolean = true,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
@@ -812,7 +1114,7 @@ private fun GlossyCardButton(
   val isPressed by interactionSource.collectIsPressedAsState()
   val haptics = LocalHapticFeedback.current
   val scale by animateFloatAsState(
-    targetValue = if (isPressed) 0.93f else 1f,
+    targetValue = if (isPressed && enabled) 0.93f else 1f,
     animationSpec = spring(
       dampingRatio = Spring.DampingRatioMediumBouncy,
       stiffness = Spring.StiffnessHigh,
@@ -829,6 +1131,7 @@ private fun GlossyCardButton(
       .clickable(
         interactionSource = interactionSource,
         indication = null,
+        enabled = enabled,
       ) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onClick()
@@ -849,6 +1152,7 @@ private fun GlossyCardButton(
 private fun RoundIconAction(
   icon: String,
   bgColor: Color,
+  size: Dp = 34.dp,
   onClick: () -> Unit,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
@@ -862,7 +1166,7 @@ private fun RoundIconAction(
 
   Box(
     modifier = Modifier
-      .size(34.dp)
+      .size(size)
       .scale(scale)
       .clip(CircleShape)
       .background(bgColor)
@@ -876,7 +1180,7 @@ private fun RoundIconAction(
       },
     contentAlignment = Alignment.Center,
   ) {
-    Text(text = icon, fontSize = 15.sp)
+    Text(text = icon, fontSize = if (size <= 30.dp) 13.sp else 15.sp)
   }
 }
 
@@ -905,8 +1209,9 @@ private fun StatBadge(
     Text(
       text = value,
       color = accentColor,
-      fontSize = 17.sp,
+      fontSize = 15.5.sp,
       fontWeight = FontWeight.Black,
+      maxLines = 1,
     )
   }
 }
@@ -970,7 +1275,8 @@ private fun WorldMapModal(
   ) {
     Column(
       modifier = Modifier
-        .fillMaxWidth(0.90f)
+        .fillMaxWidth(0.92f)
+        .fillMaxHeight(0.78f)
         .clip(RoundedCornerShape(24.dp))
         .background(
           Brush.verticalGradient(listOf(Color(0xFF4C1D95), Color(0xFF2E1065)))
@@ -980,8 +1286,7 @@ private fun WorldMapModal(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
         ) {}
-        .padding(16.dp)
-        .verticalScroll(rememberScrollState()),
+        .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -990,66 +1295,97 @@ private fun WorldMapModal(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(
-          text = "🗺️ CANDY KINGDOM",
-          color = Color(0xFFFFEA00),
-          fontWeight = FontWeight.Black,
-          fontSize = 18.sp,
-        )
+        Column {
+          Text(
+            text = "🗺️ CANDY KINGDOM (${GAME_LEVELS.size} WORLDS)",
+            color = Color(0xFFFFEA00),
+            fontWeight = FontWeight.Black,
+            fontSize = 16.sp,
+          )
+          Text(
+            text = "Total Stars: ⭐ ${state.totalStarsEarned} / ${GAME_LEVELS.size * 3}",
+            color = Color(0xFFE9D5FF),
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+          )
+        }
         RoundIconAction(icon = "✕", bgColor = Color(0xFFBE185D), onClick = onDismiss)
       }
 
-      GAME_LEVELS.forEachIndexed { idx, lvl ->
-        val worldTheme = worldThemeFor(idx)
-        val isCurrent = idx == state.levelIndex
-        val earnedStars = state.starsPerLevel[idx] ?: 0
-        GlossyCardButton(
-          bgTop = worldTheme.bgMid,
-          bgBottom = worldTheme.bgTop,
-          borderColor = if (isCurrent) Color(0xFFFFEA00) else worldTheme.accent.copy(alpha = 0.7f),
-          onClick = { onSelectWorld(idx) },
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        GAME_LEVELS.forEachIndexed { idx, lvl ->
+          val worldTheme = worldThemeFor(idx)
+          val isUnlocked = idx <= state.unlockedLevelIndex
+          val isCurrent = idx == state.levelIndex && state.screenMode == GameScreenMode.CAMPAIGN
+          val earnedStars = state.starsPerLevel[idx] ?: 0
+          val bestScore = state.highScorePerLevel[idx] ?: 0
+
+          GlossyCardButton(
+            bgTop = if (isUnlocked) worldTheme.bgMid else Color(0xFF334155),
+            bgBottom = if (isUnlocked) worldTheme.bgTop else Color(0xFF1E293B),
+            borderColor = when {
+              isCurrent -> Color(0xFFFFEA00)
+              isUnlocked -> worldTheme.accent.copy(alpha = 0.75f)
+              else -> Color(0xFF64748B)
+            },
+            enabled = isUnlocked,
+            onClick = { onSelectWorld(idx) },
+            modifier = Modifier.fillMaxWidth(),
           ) {
             Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.weight(1f),
+              horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Text(text = worldTheme.emoji, fontSize = 24.sp)
-              Column {
-                Text(
-                  text = "World ${lvl.levelNumber}: ${lvl.title}",
-                  color = Color.White,
-                  fontWeight = FontWeight.ExtraBold,
-                  fontSize = 14.sp,
-                )
-                Text(
-                  text = "${lvl.maxMoves} moves · Goal ${lvl.targetScore}",
-                  color = Color(0xFFE9D5FF),
-                  fontSize = 11.sp,
-                )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+              ) {
+                Text(text = if (isUnlocked) worldTheme.emoji else "🔒", fontSize = 24.sp)
+                Column {
+                  Text(
+                    text = "World ${lvl.levelNumber}: ${lvl.title}",
+                    color = if (isUnlocked) Color.White else Color(0xFF94A3B8),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp,
+                  )
+                  Text(
+                    text = "${lvl.rows}x${lvl.cols} · ${lvl.maxMoves} moves · Best: $bestScore",
+                    color = if (isUnlocked) Color(0xFFE9D5FF) else Color(0xFF64748B),
+                    fontSize = 11.sp,
+                  )
+                }
               }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-              Text(
-                text = "⭐".repeat(earnedStars) + "☆".repeat(3 - earnedStars),
-                color = Color(0xFFFFEA00),
-                fontSize = 13.sp,
-              )
-              if (isCurrent) {
-                Text(
-                  text = "PLAYING",
-                  color = Color(0xFF4ADE80),
-                  fontWeight = FontWeight.Black,
-                  fontSize = 10.sp,
-                )
+              Column(horizontalAlignment = Alignment.End) {
+                if (isUnlocked) {
+                  Text(
+                    text = "⭐".repeat(earnedStars) + "☆".repeat(3 - earnedStars),
+                    color = Color(0xFFFFEA00),
+                    fontSize = 13.sp,
+                  )
+                  Text(
+                    text = if (isCurrent) "PLAYING" else "READY",
+                    color = if (isCurrent) Color(0xFF4ADE80) else Color(0xFFE9D5FF),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 10.sp,
+                  )
+                } else {
+                  Text(
+                    text = "LOCKED",
+                    color = Color(0xFF94A3B8),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 10.5.sp,
+                  )
+                }
               }
             }
           }
@@ -1093,10 +1429,10 @@ private fun HowToPlayModal(onDismiss: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "🍬 HOW TO PLAY",
+          text = "🍬 HOW TO PLAY & MEGA COMBOS",
           color = Color(0xFFFFEA00),
           fontWeight = FontWeight.Black,
-          fontSize = 18.sp,
+          fontSize = 16.5.sp,
         )
         RoundIconAction(icon = "✕", bgColor = Color(0xFFBE185D), onClick = onDismiss)
       }
@@ -1110,14 +1446,15 @@ private fun HowToPlayModal(onDismiss: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Text(
-          text = "✨ POWER CANDIES",
+          text = "✨ POWER CANDIES & MEGA COMBOS",
           color = Color(0xFF7DD3FC),
           fontWeight = FontWeight.ExtraBold,
           fontSize = 12.5.sp,
         )
-        GuideRow("🚀", "Match 4 in a line", "Creates a Striped Rocket that blasts a whole row or column!")
+        GuideRow("🚀", "Match 4 in a line", "Creates a Striped Rocket that fires a laser across a row or column!")
         GuideRow("💣", "Match L or T shape", "Creates a 3x3 Candy Bomb for a huge splash!")
         GuideRow("🌈", "Match 5 in a line", "Creates a Rainbow Star! Swap to zap every candy of that color!")
+        GuideRow("💥", "Swap 2 Special Candies!", "Striped + Bomb clears a giant 3x3 cross; Rainbow + Striped turns all matching candies into Rockets!")
       }
 
       Column(
@@ -1129,7 +1466,7 @@ private fun HowToPlayModal(onDismiss: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Text(
-          text = "🎯 OBSTACLES & TIPS",
+          text = "🎯 OBSTACLES & SUGAR RUSH",
           color = Color(0xFFF472B6),
           fontWeight = FontWeight.ExtraBold,
           fontSize = 12.5.sp,
@@ -1137,6 +1474,7 @@ private fun HowToPlayModal(onDismiss: () -> Unit) {
         GuideRow("🟨", "Golden Jelly", "Match candies on top of golden tiles to clear them.")
         GuideRow("🧊", "Frosty Ice", "Match the frozen candy inside to crack the ice.")
         GuideRow("🧇", "Waffle Crates", "Match right next to crates or use the 🔨 Hammer to smash!")
+        GuideRow("🎉", "Sugar Rush Finale", "Finish a world with leftover moves to trigger bonus rocket & bomb blasts!")
       }
     }
   }
@@ -1171,8 +1509,10 @@ private fun LevelResultOverlay(
   state: CandyGameUiState,
   onReplay: () -> Unit,
   onNextLevel: () -> Unit,
+  onReturnHome: () -> Unit,
   onAddBonusMoves: () -> Unit,
 ) {
+  val isBlitz = state.screenMode == GameScreenMode.SUGAR_BLITZ
   val isWin = state.playStatus == LevelPlayStatus.WON
   val confettiTransition = rememberInfiniteTransition(label = "victoryConfetti")
   val confettiPhase by confettiTransition.animateFloat(
@@ -1233,14 +1573,18 @@ private fun LevelResultOverlay(
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Text(
-        text = if (isWin) "🎉 SWEET VICTORY! 🎉" else "😮 OUT OF MOVES!",
+        text = when {
+          isBlitz -> "⚡ TIME'S UP! ⚡"
+          isWin -> "🎉 SWEET VICTORY! 🎉"
+          else -> "😮 OUT OF MOVES!"
+        },
         color = Color(0xFFFFEA00),
         fontWeight = FontWeight.Black,
         fontSize = 22.sp,
         textAlign = TextAlign.Center,
       )
 
-      if (isWin) {
+      if (isWin && !isBlitz) {
         val earned = maxOf(1, state.starsEarned)
         Text(
           text = "⭐".repeat(earned),
@@ -1254,6 +1598,15 @@ private fun LevelResultOverlay(
         fontWeight = FontWeight.ExtraBold,
         fontSize = 18.sp,
       )
+
+      if (isBlitz) {
+        Text(
+          text = "Best Blitz Score: ⚡ ${state.blitzHighScore}",
+          color = Color(0xFF38BDF8),
+          fontWeight = FontWeight.Bold,
+          fontSize = 14.sp,
+        )
+      }
 
       Spacer(modifier = Modifier.height(2.dp))
 
@@ -1280,43 +1633,66 @@ private fun LevelResultOverlay(
           )
         }
 
-        if (isWin) {
-          GlossyCardButton(
-            bgTop = Color(0xFF4ADE80),
-            bgBottom = Color(0xFF16A34A),
-            borderColor = Color(0xFFFFF9C4),
-            onClick = onNextLevel,
-            modifier = Modifier.weight(1f),
-          ) {
-            Text(
-              text = "Next World ▶",
-              color = Color.White,
-              fontWeight = FontWeight.ExtraBold,
-              fontSize = 14.sp,
-              textAlign = TextAlign.Center,
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 10.dp),
-            )
+        when {
+          isBlitz -> {
+            GlossyCardButton(
+              bgTop = Color(0xFF8B5CF6),
+              bgBottom = Color(0xFF5B21B6),
+              borderColor = Color(0xFFFFF9C4),
+              onClick = onReturnHome,
+              modifier = Modifier.weight(1f),
+            ) {
+              Text(
+                text = "🏠 Home",
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(vertical = 10.dp),
+              )
+            }
           }
-        } else {
-          GlossyCardButton(
-            bgTop = Color(0xFFFF5C93),
-            bgBottom = Color(0xFFD81B60),
-            borderColor = Color(0xFFFFEA00),
-            onClick = onAddBonusMoves,
-            modifier = Modifier.weight(1f),
-          ) {
-            Text(
-              text = "+5 Moves 🍬",
-              color = Color.White,
-              fontWeight = FontWeight.ExtraBold,
-              fontSize = 14.sp,
-              textAlign = TextAlign.Center,
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 10.dp),
-            )
+          isWin -> {
+            GlossyCardButton(
+              bgTop = Color(0xFF4ADE80),
+              bgBottom = Color(0xFF16A34A),
+              borderColor = Color(0xFFFFF9C4),
+              onClick = onNextLevel,
+              modifier = Modifier.weight(1f),
+            ) {
+              Text(
+                text = "Next World ▶",
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(vertical = 10.dp),
+              )
+            }
+          }
+          else -> {
+            GlossyCardButton(
+              bgTop = Color(0xFFFF5C93),
+              bgBottom = Color(0xFFD81B60),
+              borderColor = Color(0xFFFFEA00),
+              onClick = onAddBonusMoves,
+              modifier = Modifier.weight(1f),
+            ) {
+              Text(
+                text = "+5 Moves 🍬",
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(vertical = 10.dp),
+              )
+            }
           }
         }
       }
@@ -1325,7 +1701,43 @@ private fun LevelResultOverlay(
 }
 
 @Preview(
-  name = "Candy Splash Portrait",
+  name = "Candy Splash Home Portrait",
+  showBackground = true,
+  widthDp = 412,
+  heightDp = 892,
+)
+@Composable
+fun MainScreenHomePreview() {
+  val sampleState = CandyGameUiState(
+    screenMode = GameScreenMode.HOME,
+    unlockedLevelIndex = 2,
+    starsPerLevel = mapOf(0 to 3, 1 to 2),
+    blitzHighScore = 4250,
+  )
+  CandySplashQuestTheme {
+    CandySplashGameContent(
+      state = sampleState,
+      onPlayWorld = {},
+      onPlayBlitz = {},
+      onReturnHome = {},
+      onSelectLevel = {},
+      onCellTapped = {},
+      onCellSwiped = { _, _ -> },
+      onSelectBooster = {},
+      onCancelBooster = {},
+      onShuffle = {},
+      onHint = {},
+      onToggleMute = {},
+      onToggleMusicMute = {},
+      onToggleGuide = {},
+      onToggleWorldMap = {},
+      onAddBonusMoves = {},
+    )
+  }
+}
+
+@Preview(
+  name = "Candy Splash Game Portrait",
   showBackground = true,
   widthDp = 412,
   heightDp = 892,
@@ -1336,6 +1748,7 @@ fun MainScreenPreview() {
   val config = GAME_LEVELS[3]
   val sampleBoard = engine.createInitialBoard(config)
   val sampleState = CandyGameUiState(
+    screenMode = GameScreenMode.CAMPAIGN,
     levelIndex = 3,
     levelConfig = config,
     board = sampleBoard,
@@ -1349,6 +1762,9 @@ fun MainScreenPreview() {
   CandySplashQuestTheme {
     CandySplashGameContent(
       state = sampleState,
+      onPlayWorld = {},
+      onPlayBlitz = {},
+      onReturnHome = {},
       onSelectLevel = {},
       onCellTapped = {},
       onCellSwiped = { _, _ -> },
@@ -1357,6 +1773,7 @@ fun MainScreenPreview() {
       onShuffle = {},
       onHint = {},
       onToggleMute = {},
+      onToggleMusicMute = {},
       onToggleGuide = {},
       onToggleWorldMap = {},
       onAddBonusMoves = {},
