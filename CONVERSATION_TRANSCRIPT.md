@@ -72,3 +72,30 @@ Copied the compiled APK to `Downloads/CandySplashQuest.apk` (also included in th
 **User:**
 > Let us copy this conversation into github under https://github.com/abrahammutea/Geme
 > So that I can move the conversation to cloud
+
+---
+
+## Turn 8 (Cloud Continuation — Portrait Interactive UI/UX)
+**User:**
+> let us change it to landscape and work on the UI and UX/UI making it interactive for the player
+> *(followed by)* i would like us to revert and stick to the portrait setup
+
+**Assistant:**
+1. Locked the app to **portrait** orientation (`AndroidManifest.xml` & `MainActivity.kt`) with immersive edge-to-edge fullscreen.
+2. Upgraded `CandyBoardCanvas.kt` with smooth swap/gravity interpolation, elastic drag-follow, invalid swap wiggle, board shake, shockwave bursts, haptic feedback, and blinking kawaii expressions.
+3. Redesigned `MainScreen.kt` for portrait with world-themed animated backdrops, glossy 3D spring buttons, rolling score counter with `+pts` delta popups, animated 3-star progress bar, World Map modal, How-to-Play modal, and victory confetti.
+
+---
+
+## Turn 9 (Cloud Continuation — Full Feature & VFX Upgrade Pack)
+**User:**
+> yes, what else can we improve on this game?
+> *(followed by)* proceed with all the upgrades
+
+**Assistant:**
+1. **Persistent Progress (`CandyProgressRepository.kt`):** Added `SharedPreferences`-backed storage for unlocked worlds, stars per level, per-level high scores, Sugar Blitz best score, and audio mute flags.
+2. **12-World Campaign & Mega Combos (`CandyGameEngine.kt`):** Expanded `GAME_LEVELS` to 12 worlds, added `SUGAR_BLITZ_CONFIG`, implemented Special+Special mega combos (Rainbow+Rainbow galaxy wipe, Rainbow+Striped/Bomb storms, Striped+Bomb 3x3 cross lasers, Bomb+Bomb 5x5 blast, Striped+Striped cross), `SpecialBeamEffect` laser/arc emission, and `triggerSugarRushMove`.
+3. **Procedural Background Music (`CandySoundEffects.kt`):** Added a cheerful marimba background music loop with independent SFX and Music mute controls plus `AudioTrack.release()` cleanup.
+4. **Home Screen, Sugar Blitz 60s, Auto-Hint & Sugar Rush Finale (`CandyGameViewModel.kt`, `MainScreen.kt`, `CandyBoardCanvas.kt`):** Added bouncing mascot Home Screen, 60-second Sugar Blitz arcade mode, 5.5s idle auto-hint, leftover-moves Sugar Rush blasts, glowing laser/rainbow arc beams, and rising floating score popups.
+5. **Verification:** Expanded `MainScreenViewModelTest.kt` to 6 passing unit tests and rebuilt `releases/CandySplashQuest.apk`.
+
